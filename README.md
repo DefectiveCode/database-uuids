@@ -18,18 +18,45 @@ The foundation ships no built-in generators. A request for an unregistered drive
 
 ## Installing and upgrading routines
 
-Use an application migration to install supporting SQL before creating columns that reference it. Pin the migration to a specific script revision and add a new revision when its implementation changes. Keep shipped revisions unchanged so replaying a migration still installs the same SQL. `SqlScript` passes each statement or batch intact; omit CLI delimiters such as `GO`.
+Updating the Composer package does not change a deployed database. Use a new application migration to apply a generator upgrade. Pin the old and new revisions so migration replay and rollback always use the same SQL.
+
+### Shared routines
+
+Install supporting SQL before creating columns that reference it. `SqlScript` passes each statement or batch intact; omit CLI delimiters such as `GO`.
 
 For an initial migration, run `$revision1->install($execute)` in `up()` and `$revision1->uninstall($execute)` in `down()`. In Laravel, `$execute` is `$connection->statement(...)`; in Doctrine Migrations it is `$this->addSql(...)`. Use the same connection as the dependent schema.
 
-For a later migration, use `$upgrade = $revision2->replacing($revision1)`. Installing the upgrade runs revision 2's install SQL. Rolling it back reinstalls revision 1 instead of dropping the routine. Each revision's install SQL must be safe to run on an existing installation. The framework still handles migration history and transactions.
+For a later migration, given two pinned `SqlScript` revisions:
+
+```php
+$upgrade = $revision2->replacing($revision1);
+
+// In up():
+$upgrade->install($execute);
+
+// In down():
+$upgrade->uninstall($execute);
+```
+
+The upgrade runs revision 2's install SQL. Rollback reruns revision 1's install SQL. Each revision must be safe to install over the previous one. The framework still handles migration history and transactions.
 
 - **PostgreSQL:** Install a schema-qualified function and keep its signature stable. `CREATE OR REPLACE FUNCTION` can switch the implementation to a future native generator without changing table defaults or existing IDs.
 - **SQL Server:** For routines the engine permits in defaults, use `CREATE OR ALTER FUNCTION` as its own batch. Keep the signature stable and verify replacement with the dependent defaults still present.
-- **MySQL:** Column defaults cannot call stored functions. When a default uses inline SQL, share its source in the package; changing an existing default requires a column migration. A stored function used explicitly is a separate database object.
-- **SQLite:** Built-in expressions can be used inline in column defaults, but SQLite has no server routine catalog. Changing an inline default requires a table rebuild. Extension functions must be available on the connections that use them.
 
 Only uninstall the original routine after rolling back migrations that depend on it. Keep uninstall non-cascading so a dependency fails visibly rather than silently removing a default.
+
+### Inline defaults on MySQL and SQLite
+
+MySQL column defaults cannot call stored functions, and SQLite has no persistent routine catalog. The generator SQL can have one source in the package, but each column default stores its own copy. To upgrade those defaults, the migration must name the affected columns.
+
+**Proposed workflow; the foundation does not ship this API.** For an application with UUID defaults on `orders.id` and `events.id`:
+
+```text
+up():   apply revision 2 to orders.id and events.id
+down(): reapply revision 1 to those same columns
+```
+
+On MySQL, change only the named columns' defaults. On SQLite, rebuild each affected table once and copy existing IDs unchanged. Before automating the SQLite path, verify that the rebuild preserves rows, indexes, triggers, views, and foreign keys. With either engine, only future inserts that omit an ID use the new expression.
 
 ## Development
 
