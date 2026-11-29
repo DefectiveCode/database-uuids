@@ -1,16 +1,16 @@
 {
-  "name": "defectivecode/skeleton",
-  "description": "A Laravel-first package template for Defective Code projects.",
+  "name": "defectivecode/database-uuids",
+  "description": "Database-generated UUIDs for PHP applications.",
   "type": "library",
   "license": "MIT",
   "autoload": {
     "psr-4": {
-      "DefectiveCode\\Skeleton\\": "src"
+      "DefectiveCode\\DatabaseUuids\\": "src"
     }
   },
   "autoload-dev": {
     "psr-4": {
-      "DefectiveCode\\Skeleton\\Tests\\": "tests"
+      "DefectiveCode\\DatabaseUuids\\Tests\\": "tests"
     }
   },
   "authors": [
@@ -23,6 +23,7 @@
     "php": ">=8.5"
   },
   "require-dev": {
+    "doctrine/dbal": "^4.4",
     "orchestra/testbench": "^11.3",
     "nunomaduro/collision": "^8.9.6",
     "phpunit/phpunit": "^13.4.8",
@@ -30,7 +31,15 @@
     "phpstan/phpstan": "^2.3.7"
   },
   "suggest": {
-    "illuminate/support": "Allows for use within Laravel."
+    "doctrine/dbal": "Enables UUID schema integration with Doctrine DBAL 4.",
+    "illuminate/database": "Enables UUID migration macros with Laravel 13."
+  },
+  "extra": {
+    "laravel": {
+      "providers": [
+        "DefectiveCode\\DatabaseUuids\\Laravel\\DatabaseUuidsServiceProvider"
+      ]
+    }
   },
   "scripts": {
     "post-autoload-dump": [
@@ -38,6 +47,6 @@
     ],
     "test": "vendor/bin/phpunit",
     "lint": "vendor/bin/pint",
-    "analyse": "vendor/bin/phpstan analyse"
+    "analyse": "vendor/bin/phpstan analyse --memory-limit=512M"
   }
 }
