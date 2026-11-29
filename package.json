@@ -1,6 +1,6 @@
 {
   "private": true,
-  "name": "skeleton",
+  "name": "database-uuids",
   "scripts": {
     "format": "bun run --bun prettier-package-json --write package.json && bun run --bun prettier --write .",
     "format:check": "bun run --bun prettier --check .",
