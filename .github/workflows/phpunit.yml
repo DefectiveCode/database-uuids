@@ -108,6 +108,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Install Microsoft ODBC Driver
+        if: matrix.driver == 'sqlsrv'
+        run: |
+          . /etc/os-release
+          curl -fsSL "https://packages.microsoft.com/config/ubuntu/$VERSION_ID/packages-microsoft-prod.deb" -o "$RUNNER_TEMP/packages-microsoft-prod.deb"
+          sudo dpkg -i "$RUNNER_TEMP/packages-microsoft-prod.deb"
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
