@@ -43,14 +43,22 @@ jobs:
       - name: Install dependencies
         run: composer update ${{ matrix.dependency-flags }} --prefer-dist --no-interaction --no-progress
 
+      - name: Build upstream SQLite SHA-1 extension
+        run: |
+          sudo apt-get install -y libsqlite3-dev
+          curl -fsSL https://raw.githubusercontent.com/sqlite/sqlite/version-3.46.1/ext/misc/sha1.c -o "$RUNNER_TEMP/sha1.c"
+          cc -shared -fPIC "$RUNNER_TEMP/sha1.c" -o "$RUNNER_TEMP/sha1.so"
+
       - name: Execute tests
         run: composer test -- --order-by random
+        env:
+          UUID_TEST_SQLITE_SHA1: ${{ runner.temp }}/sha1.so
 
       - name: Analyse code
         run: composer analyse -- --no-progress
 
-  uuid-v7:
-    name: UUIDv7 - ${{ matrix.name }}
+  uuid-generation:
+    name: UUID generation - ${{ matrix.name }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -129,7 +137,7 @@ jobs:
         env:
           fail-fast: true
       - run: composer update --prefer-stable --prefer-dist --no-interaction --no-progress
-      - run: composer test -- --filter UuidV7Test
+      - run: composer test -- --filter UuidGenerationTest
         env:
           UUID_TEST_DRIVER: ${{ matrix.driver }}
           UUID_TEST_PORT: ${{ job.services.database.ports[matrix.port] }}
