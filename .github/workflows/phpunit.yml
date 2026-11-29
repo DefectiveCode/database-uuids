@@ -48,3 +48,79 @@ jobs:
 
       - name: Analyse code
         run: composer analyse -- --no-progress
+
+  uuid-v7:
+    name: UUIDv7 - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PostgreSQL 17
+            image: postgres:17-alpine
+            driver: pgsql
+            port: 5432
+            database: database_uuids
+            username: uuid_test
+            health: pg_isready -h 127.0.0.1 -U uuid_test -d database_uuids
+          - name: PostgreSQL 18
+            image: postgres:18-alpine
+            driver: pgsql
+            port: 5432
+            database: database_uuids
+            username: uuid_test
+            health: pg_isready -h 127.0.0.1 -U uuid_test -d database_uuids
+          - name: MySQL 8.4
+            image: mysql:8.4
+            driver: mysql
+            port: 3306
+            database: database_uuids
+            username: uuid_test
+            health: mysqladmin ping -h 127.0.0.1
+          - name: SQL Server 2022
+            image: mcr.microsoft.com/mssql/server:2022-latest
+            driver: sqlsrv
+            port: 1433
+            database: master
+            username: sa
+            health: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'UuidV7Fixture2026!' -C -b -Q 'SELECT 1'
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_DB: database_uuids
+          POSTGRES_USER: uuid_test
+          POSTGRES_PASSWORD: 'UuidV7Fixture2026!'
+          MYSQL_DATABASE: database_uuids
+          MYSQL_USER: uuid_test
+          MYSQL_PASSWORD: 'UuidV7Fixture2026!'
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: 'UuidV7Fixture2026!'
+        ports:
+          - ${{ matrix.port }}/tcp
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_${{ matrix.driver }}
+          coverage: none
+          tools: composer:v2
+        env:
+          fail-fast: true
+      - run: composer update --prefer-stable --prefer-dist --no-interaction --no-progress
+      - run: composer test -- --filter UuidV7Test
+        env:
+          UUID_TEST_DRIVER: ${{ matrix.driver }}
+          UUID_TEST_PORT: ${{ job.services.database.ports[matrix.port] }}
+          UUID_TEST_DATABASE: ${{ matrix.database }}
+          UUID_TEST_USERNAME: ${{ matrix.username }}
+          UUID_TEST_PASSWORD: 'UuidV7Fixture2026!'

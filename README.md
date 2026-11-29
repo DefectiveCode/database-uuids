@@ -14,7 +14,20 @@ Database-generated UUIDs for PHP applications. The migration APIs use database d
 - **Laravel 13:** Package discovery registers `primaryUuid(string $column = 'id', int $version = 7)` and `generatedUuid(string $column, int $version = 7)`. Both resolve the default on the Blueprint's own connection and reuse its native `uuid()` type. Continue using `foreignUuid()->constrained()`, `foreignIdFor()` with a string-key model, `uuidMorphs()`, and `nullableUuidMorphs()` for relationships.
 - **Doctrine DBAL 4.4 or later:** `DoctrineUuidSchema` exposes `primaryUuid()` and `generatedUuid()` on a DBAL `Table`. Use `foreignUuid()` for a GUID column and its foreign key, or `uuid()` for a plain GUID column in a join table or other reference. These helpers use DBAL's GUID mapping.
 
-The foundation ships no built-in generators. A request for an unregistered driver and UUID version fails before building the column. Registered expressions are trusted SQL supplied by package code.
+Both adapters generate UUIDv7 in the database when you omit the UUID column from an insert. A request for an unregistered driver and UUID version fails before building the column.
+
+## UUIDv7 setup
+
+| Database        | Column type        | Setup                                                                                                |
+| --------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| PostgreSQL 17+  | `uuid`             | Install `UuidV7::postgresRevision1()` in a migration before creating columns.                        |
+| MySQL 8.4       | `char(36)`         | No install script. The default uses server UTC time and `RANDOM_BYTES()`. Use row-based replication. |
+| SQL Server 2022 | `uniqueidentifier` | No install script. The default uses server UTC time and random bits from `NEWID()`.                  |
+| SQLite          | Text affinity      | No install script. The default uses SQLite's clock and PRNG.                                         |
+
+On PostgreSQL, `UuidV7::postgresRevision2()` uses the native PostgreSQL 18 generator behind the same `database_uuids.v7()` name. New PostgreSQL 18 applications can install revision 2 directly; existing installations can replace revision 1 without changing column defaults. If the migration and application roles differ, grant the application role `USAGE` on `database_uuids` and permission to execute the function.
+
+UUIDv7 embeds a UTC timestamp with millisecond precision. The fallback expressions do not guarantee generation order within one millisecond. SQL Server's `uniqueidentifier` ordering differs from UUID byte order. On SQLite, add a generated UUID column during table creation or use an explicit rebuild for existing tables; SQLite cannot add a column with a non-constant default via `ALTER TABLE ADD COLUMN`.
 
 ## Installing and upgrading routines
 
@@ -41,22 +54,21 @@ $upgrade->uninstall($execute);
 The upgrade runs revision 2's install SQL. Rollback reruns revision 1's install SQL. Each revision must be safe to install over the previous one. The framework still handles migration history and transactions.
 
 - **PostgreSQL:** Install a schema-qualified function and keep its signature stable. `CREATE OR REPLACE FUNCTION` can switch the implementation to a future native generator without changing table defaults or existing IDs.
-- **SQL Server:** For routines the engine permits in defaults, use `CREATE OR ALTER FUNCTION` as its own batch. Keep the signature stable and verify replacement with the dependent defaults still present.
 
 Only uninstall the original routine after rolling back migrations that depend on it. Keep uninstall non-cascading so a dependency fails visibly rather than silently removing a default.
 
-### Inline defaults on MySQL and SQLite
+### Inline defaults on MySQL, SQL Server, and SQLite
 
-MySQL column defaults cannot call stored functions, and SQLite has no persistent routine catalog. The generator SQL can have one source in the package, but each column default stores its own copy. To upgrade those defaults, the migration must name the affected columns.
+MySQL column defaults cannot call stored functions, SQLite has no persistent routine catalog, and SQL Server blocks replacement of a function referenced by a default constraint. The UUIDv7 expressions each have one source in the package, but each column default stores its own copy. To upgrade those defaults, the migration must name the affected columns.
 
-**Proposed workflow; the foundation does not ship this API.** For an application with UUID defaults on `orders.id` and `events.id`:
+**Proposed workflow; the package does not yet ship this API.** For an application with UUID defaults on `orders.id` and `events.id`:
 
 ```text
 up():   apply revision 2 to orders.id and events.id
 down(): reapply revision 1 to those same columns
 ```
 
-On MySQL, change only the named columns' defaults. On SQLite, rebuild each affected table once and copy existing IDs unchanged. Before automating the SQLite path, verify that the rebuild preserves rows, indexes, triggers, views, and foreign keys. With either engine, only future inserts that omit an ID use the new expression.
+On MySQL, change only the named columns' defaults. On SQL Server, replace their default constraints. On SQLite, rebuild each affected table once and copy existing IDs unchanged. Before automating the SQLite path, verify that the rebuild preserves rows, indexes, triggers, views, and foreign keys. Only future inserts that omit an ID use the new expression.
 
 ## Development
 
