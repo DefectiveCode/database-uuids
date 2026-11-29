@@ -10,33 +10,6 @@ readonly class UuidV7 implements UuidDefault
 {
     public function __construct(protected string $driver) {}
 
-    public static function postgresRevision1(): SqlScript
-    {
-        return new SqlScript([
-            'CREATE SCHEMA IF NOT EXISTS database_uuids',
-            <<<'SQL'
-                CREATE OR REPLACE FUNCTION database_uuids.v7() RETURNS uuid
-                LANGUAGE sql VOLATILE SET search_path = pg_catalog
-                RETURN (
-                    lpad(to_hex(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint), 12, '0')
-                    || '7' || substr(gen_random_uuid()::text, 16)
-                )::uuid
-                SQL,
-        ], ['DROP FUNCTION database_uuids.v7()']);
-    }
-
-    public static function postgresRevision2(): SqlScript
-    {
-        return new SqlScript([
-            'CREATE SCHEMA IF NOT EXISTS database_uuids',
-            <<<'SQL'
-                CREATE OR REPLACE FUNCTION database_uuids.v7() RETURNS uuid
-                LANGUAGE sql VOLATILE
-                RETURN pg_catalog.uuidv7()
-                SQL,
-        ], ['DROP FUNCTION database_uuids.v7()']);
-    }
-
     public function expression(string $serverVersion): string
     {
         if ($this->driver === 'mysql' && str_contains(strtolower($serverVersion), 'mariadb')) {
@@ -44,7 +17,7 @@ readonly class UuidV7 implements UuidDefault
         }
 
         return match ($this->driver) {
-            'pgsql' => 'database_uuids.v7()',
+            'pgsql' => 'pg_catalog.uuidv7()',
             'mysql' => <<<'SQL'
                 (LOWER(CONCAT(
                     LEFT(LPAD(HEX(TIMESTAMPDIFF(MICROSECOND, '1970-01-01', UTC_TIMESTAMP(3)) DIV 1000), 12, '0'), 8),

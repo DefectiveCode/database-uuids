@@ -9,7 +9,6 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Schema\Schema;
 use Orchestra\Testbench\TestCase;
 use Illuminate\Support\Facades\DB;
-use DefectiveCode\DatabaseUuids\UuidV7;
 use Illuminate\Database\Schema\Blueprint;
 use DefectiveCode\DatabaseUuids\UuidDefaults;
 use DefectiveCode\DatabaseUuids\Doctrine\DoctrineUuidSchema;
@@ -67,10 +66,6 @@ class UuidV7Test extends TestCase
             $manager->dropTable('doctrine_v7');
         }
 
-        if ($driver === 'pgsql') {
-            UuidV7::postgresRevision1()->install($laravel->statement(...));
-        }
-
         $laravelSchema->create('laravel_v7', function (Blueprint $table): void {
             $table->__call('primaryUuid', []);
             $table->__call('generatedUuid', ['public_id']);
@@ -105,22 +100,8 @@ class UuidV7Test extends TestCase
         $this->assertSame($explicit, strtolower($laravelId));
         $this->assertSame($explicit, strtolower($doctrineId));
 
-        if ($driver === 'pgsql' && version_compare($doctrine->getServerVersion(), '18', '>=')) {
-            $upgrade = UuidV7::postgresRevision2()->replacing(UuidV7::postgresRevision1());
-            $upgrade->install($doctrine->executeStatement(...));
-            $this->assertSame(1, $doctrine->fetchOne("SELECT count(*) FROM pg_proc WHERE oid = 'database_uuids.v7()'::regprocedure AND pg_get_functiondef(oid) LIKE '%uuidv7()%'"));
-            $doctrine->executeStatement('INSERT INTO doctrine_v7 (marker) VALUES (3)');
-            $this->assertSame(7, $doctrine->fetchOne('SELECT uuid_extract_version(id) FROM doctrine_v7 WHERE marker = 3'));
-            $upgrade->uninstall($doctrine->executeStatement(...));
-            $this->assertSame(1, $doctrine->fetchOne("SELECT count(*) FROM pg_proc WHERE oid = 'database_uuids.v7()'::regprocedure AND pg_get_functiondef(oid) LIKE '%gen_random_uuid()%'"));
-        }
-
         $laravelSchema->drop('laravel_v7');
         $manager->dropTable('doctrine_v7');
-
-        if ($driver === 'pgsql') {
-            UuidV7::postgresRevision1()->uninstall($laravel->statement(...));
-        }
     }
 
     /** @param array<array-key, mixed> $values */

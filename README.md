@@ -20,12 +20,10 @@ Both adapters generate UUIDv7 in the database when you omit the UUID column from
 
 | Database        | Column type        | Setup                                                                                                |
 | --------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
-| PostgreSQL 17+  | `uuid`             | Install `UuidV7::postgresRevision1()` in a migration before creating columns.                        |
+| PostgreSQL 18+  | `uuid`             | No install script. The default calls native `pg_catalog.uuidv7()`.                                   |
 | MySQL 8.4       | `char(36)`         | No install script. The default uses server UTC time and `RANDOM_BYTES()`. Use row-based replication. |
 | SQL Server 2022 | `uniqueidentifier` | No install script. The default uses server UTC time and random bits from `NEWID()`.                  |
 | SQLite          | Text affinity      | No install script. The default uses SQLite's clock and PRNG.                                         |
-
-On PostgreSQL, `UuidV7::postgresRevision2()` uses the native PostgreSQL 18 generator behind the same `database_uuids.v7()` name. New PostgreSQL 18 applications can install revision 2 directly; existing installations can replace revision 1 without changing column defaults. If the migration and application roles differ, grant the application role `USAGE` on `database_uuids` and permission to execute the function.
 
 UUIDv7 embeds a UTC timestamp with millisecond precision. The fallback expressions do not guarantee generation order within one millisecond. SQL Server's `uniqueidentifier` ordering differs from UUID byte order. On SQLite, add a generated UUID column during table creation or use an explicit rebuild for existing tables; SQLite cannot add a column with a non-constant default via `ALTER TABLE ADD COLUMN`.
 

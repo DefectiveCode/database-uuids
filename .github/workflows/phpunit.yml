@@ -56,13 +56,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: PostgreSQL 17
-            image: postgres:17-alpine
-            driver: pgsql
-            port: 5432
-            database: database_uuids
-            username: uuid_test
-            health: pg_isready -h 127.0.0.1 -U uuid_test -d database_uuids
           - name: PostgreSQL 18
             image: postgres:18-alpine
             driver: pgsql
