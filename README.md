@@ -11,11 +11,25 @@ Database-generated UUIDs for PHP applications. The migration APIs use database d
 
 ## Migration integration
 
-- **Laravel 13:** Package discovery registers the `primaryUuid(string $column = 'id', int $version = 7)` Blueprint macro. The macro resolves a default using the Blueprint's own database connection.
-- **Doctrine DBAL 4.4 or later:** `DoctrineUuidSchema`, constructed with the DBAL connection and a `UuidDefaults` registry, adds the UUID primary key to a DBAL `Table` in an explicit migration.
-- **SQL installation:** `SqlScript` takes ordered install and uninstall statements. Pass `$connection->statement(...)` in a Laravel migration or `$this->addSql(...)` in a Doctrine migration. Each entry is sent intact as one statement or batch, without CLI delimiters such as `GO`. The application migration owns execution, transaction handling, and migration history.
+- **Laravel 13:** Package discovery registers `primaryUuid(string $column = 'id', int $version = 7)` and `generatedUuid(string $column, int $version = 7)`. Both resolve the default on the Blueprint's own connection and reuse its native `uuid()` type. Continue using `foreignUuid()->constrained()`, `foreignIdFor()` with a string-key model, `uuidMorphs()`, and `nullableUuidMorphs()` for relationships.
+- **Doctrine DBAL 4.4 or later:** `DoctrineUuidSchema` exposes `primaryUuid()` and `generatedUuid()` on a DBAL `Table`. Use `foreignUuid()` for a GUID column and its foreign key, or `uuid()` for a plain GUID column in a join table or other reference. These helpers use DBAL's GUID mapping.
 
 The foundation ships no built-in generators. A request for an unregistered driver and UUID version fails before building the column. Registered expressions are trusted SQL supplied by package code.
+
+## Installing and upgrading routines
+
+Use an application migration to install supporting SQL before creating columns that reference it. Pin the migration to a specific script revision and add a new revision when its implementation changes. Keep shipped revisions unchanged so replaying a migration still installs the same SQL. `SqlScript` passes each statement or batch intact; omit CLI delimiters such as `GO`.
+
+For an initial migration, run `$revision1->install($execute)` in `up()` and `$revision1->uninstall($execute)` in `down()`. In Laravel, `$execute` is `$connection->statement(...)`; in Doctrine Migrations it is `$this->addSql(...)`. Use the same connection as the dependent schema.
+
+For a later migration, use `$upgrade = $revision2->replacing($revision1)`. Installing the upgrade runs revision 2's install SQL. Rolling it back reinstalls revision 1 instead of dropping the routine. Each revision's install SQL must be safe to run on an existing installation. The framework still handles migration history and transactions.
+
+- **PostgreSQL:** Install a schema-qualified function and keep its signature stable. `CREATE OR REPLACE FUNCTION` can switch the implementation to a future native generator without changing table defaults or existing IDs.
+- **SQL Server:** For routines the engine permits in defaults, use `CREATE OR ALTER FUNCTION` as its own batch. Keep the signature stable and verify replacement with the dependent defaults still present.
+- **MySQL:** Column defaults cannot call stored functions. When a default uses inline SQL, share its source in the package; changing an existing default requires a column migration. A stored function used explicitly is a separate database object.
+- **SQLite:** Built-in expressions can be used inline in column defaults, but SQLite has no server routine catalog. Changing an inline default requires a table rebuild. Extension functions must be available on the connections that use them.
+
+Only uninstall the original routine after rolling back migrations that depend on it. Keep uninstall non-cascading so a dependency fails visibly rather than silently removing a default.
 
 ## Development
 

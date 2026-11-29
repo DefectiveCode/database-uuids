@@ -17,6 +17,11 @@ readonly class SqlScript
         protected array $down,
     ) {}
 
+    public function replacing(self $previous): self
+    {
+        return new self($this->up, $previous->up);
+    }
+
     /** @param Closure(string): mixed $execute */
     public function install(Closure $execute): void
     {
