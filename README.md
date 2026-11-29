@@ -47,6 +47,32 @@ For Doctrine DBAL, pass the same SQL and bindings to `$connection->fetchOne()`. 
 
 On SQLite, build and load the upstream [SHA-1 extension](https://github.com/sqlite/sqlite/blob/version-3.46.1/ext/misc/sha1.c) on each connection that runs UUIDv5 queries. With `Pdo\Sqlite`, call `$pdo->loadExtension($path)` before running the query. CI builds this extension for testing; the package does not bundle native binaries.
 
+### Derive a UUIDv5 from row columns
+
+Use a stored generated column when the database should derive the UUID on every write. Keep the primary key separate so changing a source value does not change the row's identity or foreign-key references.
+
+```php
+Schema::create('customers', function (Blueprint $table): void {
+    $table->primaryUuid();
+    $table->string('source_system');
+    $table->string('external_id');
+    $table->string('name');
+    $table->unique(['source_system', 'external_id']);
+
+    $table->generatedUuidV5(
+        'source_uuid',
+        namespace: 'd66b0185-e157-4f78-b87e-cb9119cafeb4',
+        from: ['source_system', 'external_id'],
+    )->unique();
+});
+```
+
+For Doctrine, use non-null string source columns and call `$uuids->generatedUuidV5($table, 'source_uuid', $namespace, ['source_system', 'external_id'])`, then `$table->addUniqueIndex(['source_uuid'])`.
+
+Omit `source_uuid` when inserting. For portable upserts, use the source columns as the conflict key and update only the payload columns. Use non-null, variable-length text source columns and UTF-8 encoding. A single column is the literal UUIDv5 name; multiple columns are encoded in declared order as an UTF-8 byte length, a colon, and the value for each column (`3:crm5:12345`). The namespace and source order are part of the schema: changing them changes the derived IDs.
+
+For SQLite, load the SHA-1 extension before creating the table and on every connection that writes to it, including writers outside PHP. Adding a stored generated column to an existing SQLite table requires a rebuild.
+
 ## Installing and upgrading routines
 
 Updating the Composer package does not change a deployed database. Use a new application migration to apply a generator upgrade. Pin the old and new revisions so migration replay and rollback always use the same SQL.

@@ -19,6 +19,16 @@ class DatabaseUuidsServiceProvider extends ServiceProvider
 
     public function boot(UuidDefaults $defaults): void
     {
+        Blueprint::macro('generatedUuidV5', function (string $column, string $namespace, array $from) use ($defaults): ColumnDefinition {
+            /** @var Blueprint $this */
+            $driver = $this->connection->getDriverName();
+            $expression = $defaults->generatedV5Expression($driver, $namespace, $from, $this->grammar->wrap(...));
+
+            return $driver === 'sqlsrv'
+                ? $this->computed($column, $expression)->persisted()
+                : $this->uuid($column)->storedAs($expression);
+        });
+
         Blueprint::macro('generatedUuid', function (string $column, int $version = 7) use ($defaults): ColumnDefinition {
             /** @var Blueprint $this */
             $connection = $this->connection;

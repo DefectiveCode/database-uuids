@@ -178,6 +178,57 @@ class UuidGenerationTest extends TestCase
             $this->assertSame($expected, $laravel->scalar($sql, [$namespace, $name]));
             $this->assertSame($expected, $doctrine->fetchOne($sql, [$namespace, $name]));
         }
+
+        $laravelSchema = $laravel->getSchemaBuilder();
+        $laravelSchema->create('laravel_name_uuid', function (Blueprint $table) use ($namespace): void {
+            $table->__call('primaryUuid', []);
+            $table->string('source_system');
+            $table->string('external_id');
+            $table->unique(['source_system', 'external_id']);
+            $table->__call('generatedUuidV5', ['source_uuid', $namespace, ['source_system', 'external_id']]);
+            $table->unique('source_uuid');
+            $table->__call('generatedUuidV5', ['external_uuid', $namespace, ['external_id']]);
+        });
+        $schema = new Schema;
+        $table = $schema->createTable('doctrine_name_uuid');
+        $table->addColumn('source_system', 'string', ['length' => 64]);
+        $table->addColumn('external_id', 'string', ['length' => 64]);
+        $uuids = new DoctrineUuidSchema($doctrine, new UuidDefaults);
+        $uuids->generatedUuidV5($table, 'source_uuid', $namespace, ['source_system', 'external_id']);
+        $uuids->generatedUuidV5($table, 'external_uuid', $namespace, ['external_id']);
+        $table->addUniqueIndex(['source_uuid']);
+        $manager = $doctrine->createSchemaManager();
+        $manager->createTable($table);
+
+        foreach ([['ab', 'c'], ['a', 'bc'], ['É:', '🎫 ']] as [$source, $externalId]) {
+            $data = ['source_system' => $source, 'external_id' => $externalId];
+            $laravel->table('laravel_name_uuid')->insert($data);
+            $doctrine->insert('doctrine_name_uuid', $data);
+            $expected = Uuid::uuid5($namespace, strlen($source).':'.$source.strlen($externalId).':'.$externalId)->toString();
+            $expectedSingle = Uuid::uuid5($namespace, $externalId)->toString();
+            $laravelRow = $laravel->selectOne('SELECT source_uuid, external_uuid FROM laravel_name_uuid WHERE source_system = ? AND external_id = ?', [$source, $externalId]);
+            $doctrineRow = $doctrine->fetchAssociative('SELECT source_uuid, external_uuid FROM doctrine_name_uuid WHERE source_system = ? AND external_id = ?', [$source, $externalId]);
+            $this->assertIsObject($laravelRow);
+            $this->assertIsArray($doctrineRow);
+            foreach ([(array) $laravelRow, $doctrineRow] as $row) {
+                $this->assertIsString($row['source_uuid']);
+                $this->assertIsString($row['external_uuid']);
+                $this->assertSame($expected, strtolower($row['source_uuid']));
+                $this->assertSame($expectedSingle, strtolower($row['external_uuid']));
+            }
+        }
+
+        $originalId = $laravel->table('laravel_name_uuid')->where('source_system', 'ab')->value('id');
+        $laravel->table('laravel_name_uuid')->where('source_system', 'ab')->update(['external_id' => 'new']);
+        $updated = $laravel->selectOne("SELECT id, source_uuid FROM laravel_name_uuid WHERE source_system = 'ab'");
+        $this->assertIsObject($updated);
+        $updated = (array) $updated;
+        $this->assertIsString($updated['source_uuid']);
+        $this->assertSame($originalId, $updated['id']);
+        $this->assertSame(Uuid::uuid5($namespace, '2:ab3:new')->toString(), strtolower($updated['source_uuid']));
+
+        $laravelSchema->drop('laravel_name_uuid');
+        $manager->dropTable('doctrine_name_uuid');
     }
 
     /** @param array<array-key, mixed> $values */

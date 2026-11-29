@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace DefectiveCode\DatabaseUuids;
 
+use Closure;
 use DomainException;
+use InvalidArgumentException;
 use DefectiveCode\DatabaseUuids\Databases\MySql\UuidV1 as MySqlUuidV1;
 use DefectiveCode\DatabaseUuids\Databases\MySql\UuidV4 as MySqlUuidV4;
 use DefectiveCode\DatabaseUuids\Databases\MySql\UuidV7 as MySqlUuidV7;
@@ -33,6 +35,31 @@ class UuidDefaults
             'sqlite' => new Databases\Sqlite\UuidV5,
             default => throw new DomainException("No UUIDv5 generator is registered for {$driver}."),
         };
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $from
+     * @param  Closure(string): string  $quoteColumn
+     */
+    public function generatedV5Expression(string $driver, string $namespace, array $from, Closure $quoteColumn): string
+    {
+        if (! preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i', $namespace)) {
+            throw new InvalidArgumentException('UUIDv5 requires a canonical namespace UUID.');
+        }
+
+        if ($from === [] || ! array_is_list($from)) {
+            throw new InvalidArgumentException('UUIDv5 requires one or more unqualified source column names.');
+        }
+
+        $columns = array_map(static function (mixed $name) use ($quoteColumn): string {
+            if (! is_string($name) || ! preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name)) {
+                throw new InvalidArgumentException('UUIDv5 requires unqualified source column names.');
+            }
+
+            return $quoteColumn($name);
+        }, $from);
+
+        return $this->makeV5($driver)->columnExpression("'{$namespace}'", $columns);
     }
 
     /** @var array<string, array<int, UuidDefault>> */

@@ -65,7 +65,32 @@ class DoctrineUuidSchema
     public function generatedUuid(Table $table, string $column, int $version = 7): void
     {
         $platform = $this->connection->getDatabasePlatform();
-        $driver = match (true) {
+        $driver = $this->driver();
+        $expression = $this->defaults->expression($driver, $this->connection->getServerVersion(), $version);
+        $type = $driver === 'mariadb' ? 'UUID' : $platform->getGuidTypeDeclarationSQL([]);
+
+        $table->addColumn($column, Types::GUID, [
+            'columnDefinition' => "{$type} NOT NULL DEFAULT {$expression}",
+        ]);
+    }
+
+    /** @param list<string> $from */
+    public function generatedUuidV5(Table $table, string $column, string $namespace, array $from): Column
+    {
+        $platform = $this->connection->getDatabasePlatform();
+        $driver = $this->driver();
+        $expression = $this->defaults->generatedV5Expression($driver, $namespace, $from, $platform->quoteSingleIdentifier(...));
+        $type = $driver === 'mariadb' ? 'UUID' : $platform->getGuidTypeDeclarationSQL([]);
+        $declaration = $driver === 'sqlsrv' ? "AS ({$expression}) PERSISTED" : "{$type} GENERATED ALWAYS AS ({$expression}) STORED";
+
+        return $table->addColumn($column, Types::GUID, ['columnDefinition' => $declaration]);
+    }
+
+    protected function driver(): string
+    {
+        $platform = $this->connection->getDatabasePlatform();
+
+        return match (true) {
             $platform instanceof PostgreSQLPlatform => 'pgsql',
             $platform instanceof MariaDBPlatform => 'mariadb',
             $platform instanceof MySQLPlatform => 'mysql',
@@ -74,11 +99,5 @@ class DoctrineUuidSchema
             default => throw new DomainException('Unsupported Doctrine platform: '.$platform::class),
         };
 
-        $expression = $this->defaults->expression($driver, $this->connection->getServerVersion(), $version);
-        $type = $driver === 'mariadb' ? 'UUID' : $platform->getGuidTypeDeclarationSQL([]);
-
-        $table->addColumn($column, Types::GUID, [
-            'columnDefinition' => "{$type} NOT NULL DEFAULT {$expression}",
-        ]);
     }
 }
