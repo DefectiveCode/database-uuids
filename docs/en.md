@@ -6,7 +6,7 @@
 
 - **Database-generated keys:** UUIDv7 by default, with v1 and v4 available for primary keys and other UUID columns
 - **Deterministic IDs:** Generate UUIDv5 from a namespace and name or derive it from existing row columns
-- **Migration helpers:** Laravel Blueprint macros and Doctrine DBAL schema helpers
+- **Migration helpers:** Generated keys, plain UUID columns, and foreign keys for Laravel and Doctrine
 - **Five database engines:** PostgreSQL, MySQL, MariaDB, SQL Server, and SQLite
 
 ## Example
@@ -71,7 +71,41 @@ Schema::create('orders', function (Blueprint $table): void {
 });
 ```
 
-In the migration's `down()` method, drop `orders` before `customers`. For references, keep using Laravel's `foreignUuid()`, `foreignIdFor()` on string-key models, and `uuidMorphs()` or `nullableUuidMorphs()` as appropriate. Reference columns hold IDs from other rows and have no generator.
+In the migration's `down()` method, drop `orders` before `customers`.
+
+### Laravel UUID Columns and Relationships
+
+Laravel's built-in UUID helpers work alongside the package's macros. Use `uuid()` when the application supplies the value and `foreignUuid()` when the value references another table's key.
+
+```php
+use App\Models\Customer;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+Schema::table('orders', function (Blueprint $table): void {
+    $table->uuid('request_id')->nullable();
+
+    $table->foreignUuid('reviewer_id')
+        ->nullable()
+        ->constrained('customers')
+        ->nullOnDelete();
+
+    $table->foreignUuidFor(Customer::class, 'billing_customer_id')
+        ->constrained();
+});
+```
+
+`foreignUuidFor()` uses the model's table and key name. `foreignIdFor()` also selects UUID storage for string-key models that do not use ULIDs. Put `nullable()` before `constrained()`, and use `constrained('customers', 'customer_uuid')` if the referenced column is named `customer_uuid` rather than `id`.
+
+For polymorphic relationships, `uuidMorphs()` creates the `<name>_type` and `<name>_id` columns and a composite index. Use `nullableUuidMorphs()` if the relationship is optional. These columns do not create a foreign key because the type determines which table holds the related row.
+
+```php
+Schema::create('attachments', function (Blueprint $table): void {
+    $table->primaryUuid();
+    $table->uuidMorphs('attachable');
+    $table->nullableUuidMorphs('reviewer');
+});
+```
 
 ## Doctrine Migrations
 
@@ -93,7 +127,31 @@ $uuids->primaryUuid($orders);
 $uuids->foreignUuid($orders, 'customer_id', 'customers');
 ```
 
-For rollback, queue the drops explicitly in the reverse dependency order. This keeps SQLite foreign keys enabled even when the tables already contain data:
+### Doctrine UUID Columns and Relationships
+
+Use `uuid()` for an application-supplied UUID, including UUIDs in join tables or polymorphic references. Use `foreignUuid()` when a column should also have a database foreign-key constraint. Both helpers use the same UUID storage as the generated key and leave the value for the caller to supply.
+
+```php
+$uuids->uuid($orders, 'request_id', nullable: true);
+$uuids->foreignUuid(
+    $orders,
+    'reviewer_id',
+    'customers',
+    foreignColumn: 'id',
+    nullable: true,
+    options: ['onDelete' => 'SET NULL'],
+);
+
+$attachments = $schema->createTable('attachments');
+$uuids->primaryUuid($attachments);
+$attachments->addColumn('attachable_type', Types::STRING);
+$uuids->uuid($attachments, 'attachable_id');
+$attachments->addIndex(['attachable_type', 'attachable_id']);
+```
+
+### Doctrine Rollback and Schema Inspection
+
+For rollback, queue the drops explicitly in the reverse dependency order. For the `customers` and `orders` example, this keeps SQLite foreign keys enabled even when the tables already contain data:
 
 ```php
 public function down(Schema $schema): void
