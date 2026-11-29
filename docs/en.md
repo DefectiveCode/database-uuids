@@ -62,7 +62,19 @@ $uuids->primaryUuid($orders);
 $uuids->foreignUuid($orders, 'customer_id', 'customers');
 ```
 
+For rollback, queue the drops explicitly in the reverse dependency order. This keeps SQLite foreign keys enabled even when the tables already contain data:
+
+```php
+public function down(Schema $schema): void
+{
+    $this->addSql('DROP TABLE orders');
+    $this->addSql('DROP TABLE customers');
+}
+```
+
 On MariaDB, register the database type `uuid` as DBAL `guid` before running tools that inspect existing tables, including Doctrine Migrations. With DoctrineBundle, set `mapping_types: { uuid: guid }` on the connection. The helper also registers the mapping when it is constructed if the connection has none.
+
+Use explicit migrations for UUID defaults and generated columns. Review automatic Doctrine schema diffs before running them: SQLite DBAL can propose rebuilding an unchanged table because its introspection does not round-trip these column definitions.
 
 The migration helpers define what the database writes. Whether an ORM puts that ID on the PHP object immediately after `create()` or `flush()` depends on its insert and key-readback behavior. Don't use Laravel's `HasUuids` if you want the database default to generate the value.
 
