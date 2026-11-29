@@ -11,6 +11,7 @@ use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use DefectiveCode\DatabaseUuids\UuidDefaults;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -20,7 +21,13 @@ class DoctrineUuidSchema
     public function __construct(
         protected Connection $connection,
         protected UuidDefaults $defaults,
-    ) {}
+    ) {
+        $platform = $connection->getDatabasePlatform();
+
+        if ($platform instanceof MariaDBPlatform && ! $platform->hasDoctrineTypeMappingFor('uuid')) {
+            $platform->registerDoctrineTypeMapping('uuid', Types::GUID);
+        }
+    }
 
     public function primaryUuid(Table $table, string $column = 'id', int $version = 7): void
     {
@@ -30,6 +37,15 @@ class DoctrineUuidSchema
 
     public function uuid(Table $table, string $column, bool $nullable = false): Column
     {
+        if ($this->connection->getDatabasePlatform() instanceof MariaDBPlatform) {
+            $declaration = $nullable ? 'UUID NULL' : 'UUID NOT NULL';
+
+            return $table->addColumn($column, Types::GUID, [
+                'notnull' => ! $nullable,
+                'columnDefinition' => $declaration,
+            ]);
+        }
+
         return $table->addColumn($column, Types::GUID, ['notnull' => ! $nullable]);
     }
 
@@ -51,6 +67,7 @@ class DoctrineUuidSchema
         $platform = $this->connection->getDatabasePlatform();
         $driver = match (true) {
             $platform instanceof PostgreSQLPlatform => 'pgsql',
+            $platform instanceof MariaDBPlatform => 'mariadb',
             $platform instanceof MySQLPlatform => 'mysql',
             $platform instanceof SQLServerPlatform => 'sqlsrv',
             $platform instanceof SQLitePlatform => 'sqlite',
@@ -58,7 +75,7 @@ class DoctrineUuidSchema
         };
 
         $expression = $this->defaults->expression($driver, $this->connection->getServerVersion(), $version);
-        $type = $platform->getGuidTypeDeclarationSQL([]);
+        $type = $driver === 'mariadb' ? 'UUID' : $platform->getGuidTypeDeclarationSQL([]);
 
         $table->addColumn($column, Types::GUID, [
             'columnDefinition' => "{$type} NOT NULL DEFAULT {$expression}",

@@ -22,10 +22,13 @@ Both adapters generate UUIDv7 in the database when you omit the UUID column from
 | --------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | PostgreSQL 18+  | `uuid`             | No install script. The default calls native `pg_catalog.uuidv7()`.                                   |
 | MySQL 8.4       | `char(36)`         | No install script. The default uses server UTC time and `RANDOM_BYTES()`. Use row-based replication. |
+| MariaDB 11.7+   | `uuid`             | No install script. Use the `mariadb` Laravel driver and native `UUID_v7()`.                          |
 | SQL Server 2022 | `uniqueidentifier` | No install script. The default uses server UTC time and random bits from `NEWID()`.                  |
 | SQLite          | Text affinity      | No install script. The default uses SQLite's clock and PRNG.                                         |
 
 UUIDv7 embeds a UTC timestamp with millisecond precision. The fallback expressions do not guarantee generation order within one millisecond. SQL Server's `uniqueidentifier` ordering differs from UUID byte order. On SQLite, add a generated UUID column during table creation or use an explicit rebuild for existing tables; SQLite cannot add a column with a non-constant default via `ALTER TABLE ADD COLUMN`.
+
+On MariaDB, Doctrine uses `pdo_mysql` and detects the MariaDB platform. If your application introspects the schema before constructing `DoctrineUuidSchema`, register the `uuid` database type as DBAL `guid` when bootstrapping the connection (DoctrineBundle: `mapping_types: { uuid: guid }`).
 
 ## Installing and upgrading routines
 

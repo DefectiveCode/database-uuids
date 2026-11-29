@@ -70,6 +70,13 @@ jobs:
             database: database_uuids
             username: uuid_test
             health: mysqladmin ping -h 127.0.0.1
+          - name: MariaDB 11.8
+            image: mariadb:11.8
+            driver: mariadb
+            port: 3306
+            database: database_uuids
+            username: uuid_test
+            health: healthcheck.sh --connect --innodb_initialized
           - name: SQL Server 2022
             image: mcr.microsoft.com/mssql/server:2022-latest
             driver: sqlsrv
@@ -88,6 +95,10 @@ jobs:
           MYSQL_USER: uuid_test
           MYSQL_PASSWORD: 'UuidV7Fixture2026!'
           MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MARIADB_DATABASE: database_uuids
+          MARIADB_USER: uuid_test
+          MARIADB_PASSWORD: 'UuidV7Fixture2026!'
+          MARIADB_RANDOM_ROOT_PASSWORD: '1'
           ACCEPT_EULA: 'Y'
           MSSQL_SA_PASSWORD: 'UuidV7Fixture2026!'
         ports:
@@ -112,7 +123,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: pdo_${{ matrix.driver }}
+          extensions: pdo_${{ matrix.driver == 'mariadb' && 'mysql' || matrix.driver }}
           coverage: none
           tools: composer:v2
         env:

@@ -47,7 +47,7 @@ class UuidV7Test extends TestCase
             : [
                 'driver' => match ($driver) {
                     'pgsql' => 'pdo_pgsql',
-                    'mysql' => 'pdo_mysql',
+                    'mysql', 'mariadb' => 'pdo_mysql',
                     'sqlsrv' => 'pdo_sqlsrv',
                     default => throw new InvalidArgumentException("Unknown test driver: {$driver}"),
                 },
@@ -99,6 +99,24 @@ class UuidV7Test extends TestCase
         $this->assertIsString($doctrineId);
         $this->assertSame($explicit, strtolower($laravelId));
         $this->assertSame($explicit, strtolower($doctrineId));
+
+        if ($driver === 'mariadb') {
+            $this->assertSame('uuid', $laravelSchema->getColumnType('laravel_v7', 'id'));
+            $this->assertSame('uuid', $laravelSchema->getColumnType('laravel_v7', 'public_id'));
+            $this->assertTrue($manager->introspectTable('doctrine_v7')->hasColumn('id'));
+            $this->assertSame(['uuid', 'uuid'], $doctrine->fetchFirstColumn(
+                'SELECT data_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name IN (?, ?)',
+                ['doctrine_v7', 'id', 'public_id'],
+            ));
+
+            $references = $schema->createTable('doctrine_v7_references');
+            $uuids->foreignUuid($references, 'parent_id', 'laravel_v7', nullable: true);
+            $manager->createTable($references);
+            $doctrine->insert('doctrine_v7_references', ['parent_id' => $explicit]);
+            $doctrine->insert('doctrine_v7_references', ['parent_id' => null]);
+            $this->assertSame(2, $doctrine->fetchOne('SELECT COUNT(*) FROM doctrine_v7_references'));
+            $manager->dropTable('doctrine_v7_references');
+        }
 
         $laravelSchema->drop('laravel_v7');
         $manager->dropTable('doctrine_v7');
