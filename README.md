@@ -14,7 +14,7 @@ Database-generated UUIDs for PHP applications. The migration APIs use database d
 - **Laravel 13:** Package discovery registers `primaryUuid(string $column = 'id', int $version = 7)` and `generatedUuid(string $column, int $version = 7)`. Both resolve the default on the Blueprint's own connection and reuse its native `uuid()` type. Continue using `foreignUuid()->constrained()`, `foreignIdFor()` with a string-key model, `uuidMorphs()`, and `nullableUuidMorphs()` for relationships.
 - **Doctrine DBAL 4.4 or later:** `DoctrineUuidSchema` exposes `primaryUuid()` and `generatedUuid()` on a DBAL `Table`. Use `foreignUuid()` for a GUID column and its foreign key, or `uuid()` for a plain GUID column in a join table or other reference. These helpers use DBAL's GUID mapping.
 
-Both adapters generate UUIDv7 in the database when you omit the UUID column from an insert. A request for an unregistered driver and UUID version fails before building the column.
+Both adapters generate UUIDv7 by default in the database when you omit the UUID column from an insert. Pass `version: 1` or `version: 4` to choose a different default for `primaryUuid()` or `generatedUuid()`. A request for an unregistered driver and UUID version fails before building the column.
 
 ## UUIDv7 setup
 
@@ -29,6 +29,23 @@ Both adapters generate UUIDv7 in the database when you omit the UUID column from
 UUIDv7 embeds a UTC timestamp with millisecond precision. The fallback expressions do not guarantee generation order within one millisecond. SQL Server's `uniqueidentifier` ordering differs from UUID byte order. On SQLite, add a generated UUID column during table creation or use an explicit rebuild for existing tables; SQLite cannot add a column with a non-constant default via `ALTER TABLE ADD COLUMN`.
 
 On MariaDB, Doctrine uses `pdo_mysql` and detects the MariaDB platform. If your application introspects the schema before constructing `DoctrineUuidSchema`, register the `uuid` database type as DBAL `guid` when bootstrapping the connection (DoctrineBundle: `mapping_types: { uuid: guid }`).
+
+## UUIDv1, UUIDv4, and UUIDv5
+
+UUIDv1 uses the database clock and a randomized node rather than a hardware address. PostgreSQL requires the [`uuid-ossp` extension](https://www.postgresql.org/docs/18/uuid-ossp.html) for v1 and v5; enable it in a migration before use, with its schema on the connection's search path. UUIDv4 uses native generation where available and inline random-byte expressions on MySQL and SQLite.
+
+UUIDv5 takes a canonical namespace UUID and a name. It is a SQL query with two bound parameters, not an omitted-column default. Configure text connections and databases for UTF-8 so the same name uses the same bytes across engines.
+
+```php
+use DefectiveCode\DatabaseUuids\UuidDefaults;
+
+$sql = (new UuidDefaults)->makeV5('pgsql')->selectSql();
+$id = $connection->scalar($sql, [$namespace, $name]);
+```
+
+For Doctrine DBAL, pass the same SQL and bindings to `$connection->fetchOne()`. Use `mariadb` as the factory key for MariaDB, even though Doctrine connects through `pdo_mysql`.
+
+On SQLite, build and load the upstream [SHA-1 extension](https://github.com/sqlite/sqlite/blob/version-3.46.1/ext/misc/sha1.c) on each connection that runs UUIDv5 queries. With `Pdo\Sqlite`, call `$pdo->loadExtension($path)` before running the query. CI builds this extension for testing; the package does not bundle native binaries.
 
 ## Installing and upgrading routines
 

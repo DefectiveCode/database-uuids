@@ -168,8 +168,8 @@ class FoundationTest extends TestCase
     {
         $connection = DB::connection('testing');
         $this->expectException(DomainException::class);
-        $this->expectExceptionMessage('No UUIDv4 column default is registered for sqlite.');
+        $this->expectExceptionMessage('No UUIDv5 column default is registered for sqlite.');
 
-        $connection->getSchemaBuilder()->create('unsupported', fn (Blueprint $table) => $table->__call('primaryUuid', ['version' => 4]));
+        $connection->getSchemaBuilder()->create('unsupported', fn (Blueprint $table) => $table->__call('primaryUuid', ['version' => 5]));
     }
 }
