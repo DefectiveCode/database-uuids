@@ -1,16 +1,45 @@
-# Database UUIDs
+# Introduction
 
-Let the database generate IDs when an insert omits the UUID column. Database UUIDs adds migration helpers for Laravel and Doctrine, and the resulting schema works for raw SQL and other writers too.
+**Database UUIDs** adds database-generated UUIDs to Laravel and Doctrine migrations. When an insert omits the UUID column, the database supplies the ID. The same defaults work for application code, raw SQL, and other clients writing to the same tables.
 
-## Installation
+## Key Features
 
-Database UUIDs requires PHP 8.5 or newer. It integrates with Laravel 13 and Doctrine DBAL 4.4 or newer. Install it alongside the framework you use:
+- **Database-generated keys:** UUIDv7 by default, with v1 and v4 available for primary keys and other UUID columns
+- **Deterministic IDs:** Generate UUIDv5 from a namespace and name or derive it from existing row columns
+- **Migration helpers:** Laravel Blueprint macros and Doctrine DBAL schema helpers
+- **Five database engines:** PostgreSQL, MySQL, MariaDB, SQL Server, and SQLite
 
-```shell
+## Example
+
+```php
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+Schema::create('widgets', function (Blueprint $table): void {
+    $table->primaryUuid();
+    $table->string('name');
+});
+
+DB::table('widgets')->insert(['name' => 'Example widget']);
+```
+
+The database generates the widget's UUIDv7 primary key.
+
+# Installation
+
+Install the package via Composer:
+
+```bash
 composer require defectivecode/database-uuids
 ```
 
-The Composer command requires the package to be published or your application to have access to the package repository through Composer.
+## Requirements
+
+- PHP 8.5 or newer
+- Laravel 13 or Doctrine DBAL 4.4 or newer for the corresponding migration integration
+
+## Supported Databases
 
 | Database        | UUID column        | Setup                                                                                                    |
 | --------------- | ------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -20,7 +49,9 @@ The Composer command requires the package to be published or your application to
 | SQL Server 2022 | `uniqueidentifier` | No extension. `uniqueidentifier` does not sort by UUID byte order.                                       |
 | SQLite          | Text affinity      | Use UTF-8. Load the [SQLite SHA-1 extension](#sqlite-uuidv5) for v5 only.                                |
 
-## Laravel migrations
+# Usage
+
+## Laravel Migrations
 
 Laravel discovers the package's Blueprint macros automatically. `primaryUuid()` defaults to v7. Pass `version: 1` or `version: 4` to change the generator. A non-primary `generatedUuid()` column works the same way.
 
@@ -42,7 +73,7 @@ Schema::create('orders', function (Blueprint $table): void {
 
 In the migration's `down()` method, drop `orders` before `customers`. For references, keep using Laravel's `foreignUuid()`, `foreignIdFor()` on string-key models, and `uuidMorphs()` or `nullableUuidMorphs()` as appropriate. Reference columns hold IDs from other rows and have no generator.
 
-## Doctrine migrations
+## Doctrine Migrations
 
 Use the same DBAL connection for the schema helper and the migration. In a Doctrine migration, `$this->connection` is the DBAL connection and `$schema` is the schema passed to `up()`.
 
@@ -78,7 +109,9 @@ Use explicit migrations for UUID defaults and generated columns. Review automati
 
 The migration helpers define what the database writes. Whether an ORM puts that ID on the PHP object immediately after `create()` or `flush()` depends on its insert and key-readback behavior. Don't use Laravel's `HasUuids` if you want the database default to generate the value.
 
-## Derive a UUIDv5 from source columns
+# UUIDv5
+
+## Derive a UUID from Source Columns
 
 Use v5 when the same namespace and source values should always produce the same UUID. Keep a separate primary key for relationships so changing a source value can't change the row's primary key.
 
@@ -117,6 +150,8 @@ In Doctrine, use `$uuids->generatedUuidV5($table, 'source_uuid', $namespace, ['s
 
 Use non-null, variable-length text and UTF-8. A single source column is hashed verbatim. Multiple columns are concatenated in the listed order as UTF-8 byte length, colon, then value: `crm` and `12345` become `3:crm5:12345`. For a given namespace, changing the source values, their order, or the encoding changes the derived ID.
 
+## Generate a UUID from a Name
+
 To derive a v5 without inserting a row, get the bound query from the factory. Pass the namespace first and the name second:
 
 ```php
@@ -128,7 +163,9 @@ $id = $connection->fetchOne($sql, [$namespace, 'customer:12345']);
 
 This example uses Doctrine DBAL. With Laravel, call `$connection->scalar($sql, [$namespace, $name])`. Use `mariadb` as the factory key for MariaDB.
 
-### PostgreSQL UUIDv1 and UUIDv5
+# Configuration
+
+## PostgreSQL UUIDv1 and UUIDv5
 
 Enable the extension before applying migrations that use these UUID versions:
 
@@ -138,17 +175,17 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 The connection's search path must include the extension's schema. On a managed database, the migration role needs permission and the instance must allow `uuid-ossp`.
 
-### SQLite UUIDv5
+## SQLite UUIDv5
 
 Build the upstream [SQLite SHA-1 extension](https://github.com/sqlite/sqlite/blob/version-3.46.1/ext/misc/sha1.c) for your platform or use a build provided by your environment. The package doesn't ship native binaries. For example, with the SQLite development headers and a C compiler on Linux:
 
-```shell
+```bash
 cc -shared -fPIC sha1.c -o sha1.so
 ```
 
 Load it with `Pdo\Sqlite::loadExtension()` before creating the generated column and on every connection that writes to its table. Other writers, including CLI tools, need to load the extension as well. A stored generated column on an existing SQLite table requires a table rebuild.
 
-## Upgrading a generator
+# Upgrading
 
 Updating Composer does not change defaults already installed in the database. Apply changes in an application migration. If you maintain a shared routine with `SqlScript`, pin the revisions and use `replacing()` so rollback reinstalls the prior definition. For inline defaults, migrate the affected columns explicitly; SQLite may need a rebuild. Keep existing IDs during a default change.
 
