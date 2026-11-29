@@ -67,7 +67,7 @@ Schema::create('customers', function (Blueprint $table): void {
 });
 ```
 
-For Doctrine, use non-null string source columns and call `$uuids->generatedUuidV5($table, 'source_uuid', $namespace, ['source_system', 'external_id'])`, then `$table->addUniqueIndex(['source_uuid'])`.
+For Doctrine, use non-null string source columns and call `$uuids->generatedUuidV5($table, 'source_uuid', $namespace, ['source_system', 'external_id'])`, then `$table->addUniqueConstraint(['source_uuid'])`. On SQL Server, use a unique constraint here because DBAL's unique index adds a filter that SQL Server disallows on computed columns.
 
 Omit `source_uuid` when inserting. For portable upserts, use the source columns as the conflict key and update only the payload columns. Use non-null, variable-length text source columns and UTF-8 encoding. A single column is the literal UUIDv5 name; multiple columns are encoded in declared order as an UTF-8 byte length, a colon, and the value for each column (`3:crm5:12345`). The namespace and source order are part of the schema: changing them changes the derived IDs.
 

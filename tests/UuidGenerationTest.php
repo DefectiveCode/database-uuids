@@ -184,6 +184,7 @@ class UuidGenerationTest extends TestCase
             $table->__call('primaryUuid', []);
             $table->string('source_system');
             $table->string('external_id');
+            $table->string('name')->default('Original');
             $table->unique(['source_system', 'external_id']);
             $table->__call('generatedUuidV5', ['source_uuid', $namespace, ['source_system', 'external_id']]);
             $table->unique('source_uuid');
@@ -196,7 +197,7 @@ class UuidGenerationTest extends TestCase
         $uuids = new DoctrineUuidSchema($doctrine, new UuidDefaults);
         $uuids->generatedUuidV5($table, 'source_uuid', $namespace, ['source_system', 'external_id']);
         $uuids->generatedUuidV5($table, 'external_uuid', $namespace, ['external_id']);
-        $table->addUniqueIndex(['source_uuid']);
+        $table->addUniqueConstraint(['source_uuid']);
         $manager = $doctrine->createSchemaManager();
         $manager->createTable($table);
 
@@ -219,6 +220,13 @@ class UuidGenerationTest extends TestCase
         }
 
         $originalId = $laravel->table('laravel_name_uuid')->where('source_system', 'ab')->value('id');
+        $laravel->table('laravel_name_uuid')->upsert(
+            ['source_system' => 'ab', 'external_id' => 'c', 'name' => 'Updated'],
+            ['source_system', 'external_id'],
+            ['name'],
+        );
+        $this->assertSame(3, $laravel->table('laravel_name_uuid')->count());
+        $this->assertSame('Updated', $laravel->table('laravel_name_uuid')->where('source_system', 'ab')->value('name'));
         $laravel->table('laravel_name_uuid')->where('source_system', 'ab')->update(['external_id' => 'new']);
         $updated = $laravel->selectOne("SELECT id, source_uuid FROM laravel_name_uuid WHERE source_system = 'ab'");
         $this->assertIsObject($updated);
