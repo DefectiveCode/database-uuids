@@ -1,6 +1,6 @@
 # Introduction
 
-**Database UUIDs** lets you use a UUID primary key the way you use an auto-incrementing integer: insert a row without an `id`, and the database assigns one. Define the key once in a Laravel or Doctrine migration. Your models, import scripts, and SQL clients can all use the same default.
+**Database UUIDs** lets you use a UUID primary key the way you use an auto-incrementing integer: insert a row without an `id`, and the database assigns one. Define the key once in a Laravel or Doctrine migration. Inserts from Laravel's query builder, Doctrine DBAL, import scripts, and SQL clients can share the same default by omitting `id`.
 
 For example, Eloquent's `HasUuids` trait can assign an ID when you save a customer. A Doctrine entity can do the same in its constructor. Neither runs when a nightly import inserts customers directly. With a database-generated key, the import doesn't need its own UUID generator:
 
@@ -414,7 +414,7 @@ If you're adding a stored UUIDv5 column to an existing SQLite table, rebuild the
 
 Updating the Composer package doesn't change how an existing table generates UUIDs. To use a new default, write a migration that updates the affected columns. Keep existing IDs so foreign keys still point to the same rows. The new default applies to future inserts that omit the ID. On SQLite, you may need to rebuild the table to change the default.
 
-Install shared routines before creating columns that reference them, and roll back the dependent schema before uninstalling the routines. `SqlScript` passes each SQL statement or batch intact to the migration connection; omit CLI delimiters such as `GO`.
+If a custom default calls a shared routine, install the routine before creating columns that reference it and roll back those columns before uninstalling it. `SqlScript` passes each entry unchanged to your `$execute` callback: use `$connection->statement(...)` in a Laravel migration or `$this->addSql(...)` in a Doctrine migration. Put each SQL Server batch in its own entry without the CLI delimiter `GO`.
 
 Pin both revisions when upgrading a shared routine. With `$upgrade = $newRevision->replacing($oldRevision)`, call `$upgrade->install($execute)` in `up()` to apply the new revision and `$upgrade->uninstall($execute)` in `down()` to rerun the old revision's install SQL. Both definitions need to be safe to apply over one another.
 
