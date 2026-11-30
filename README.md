@@ -29,16 +29,15 @@
 
 # Introduction
 
-**Database UUIDs** lets Laravel and Doctrine migrations define UUIDs that the database generates. Put the default in
-your schema once and any insert that omits the UUID gets one. Eloquent models, Doctrine entities, import scripts, and
-SQL clients can share the same default without generating UUIDs themselves.
+**Database UUIDs** lets you use a UUID primary key the way you use an auto-incrementing integer: insert a row without
+an `id`, and the database assigns one. Define the key once in a Laravel or Doctrine migration. Inserts from Laravel's
+query builder, Doctrine DBAL, import scripts, and SQL clients can share the same default by omitting `id`.
 
 ## Key Features
 
-- **Database-generated UUIDs:** Use UUIDv7 by default, or choose UUIDv1 or UUIDv4 for primary keys and other columns.
-- **UUID foreign keys:** Reference existing rows using their UUIDs.
-- **Deterministic UUIDv5:** Derive the same UUID from a namespace and source values, such as an imported record's
-  source system and external ID.
+- Generate a UUIDv7 primary key, or choose UUIDv1 or UUIDv4 for a primary key or another column.
+- Link related records using UUID foreign keys.
+- Give an imported record the same UUIDv5 each time you receive it, using values such as its source and external ID.
 
 ## Example
 
@@ -90,7 +89,8 @@ form where you can contribute financially. We prioritize these issues based on t
 
 Open source thrives when its community is active. Even if you're not fixing bugs, consider contributing through code
 improvements, documentation updates, tutorials, or by assisting others in community channels. We highly encourage
-everyone, as a community, to help support open-source work.
+everyone, as a community, to help support open-source work. See the [contributing guide](CONTRIBUTING.md) for
+development setup and checks.
 
 _To reiterate, DefectiveCode will prioritize bugs based on how they impact our paid products, community pull requests,
 and the financial support received for issues._
