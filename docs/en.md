@@ -1,6 +1,6 @@
 # Introduction
 
-**Database UUIDs** lets you use a UUID primary key the way you use an auto-incrementing integer: insert a row without an `id`, and the database assigns one. Define the key once in a Laravel or Doctrine migration. Your models, import scripts, and SQL clients can all use the same default.
+**Database UUIDs** lets you use a UUID primary key the way you use an auto-incrementing integer: insert a row without an `id`, and the database assigns one. Define the key once in a Laravel or Doctrine migration. Inserts from Laravel's query builder, Doctrine DBAL, import scripts, and SQL clients can share the same default by omitting `id`.
 
 For example, Eloquent's `HasUuids` trait can assign an ID when you save a customer. A Doctrine entity can do the same in its constructor. Neither runs when a nightly import inserts customers directly. With a database-generated key, the import doesn't need its own UUID generator:
 
@@ -88,6 +88,10 @@ Database UUIDs requires PHP 8.5 or later. For Laravel migrations, use Laravel 13
 | MariaDB 11.7+   | `uuid`             | Use the `mariadb` driver in Laravel. Doctrine detects MariaDB when you connect with `pdo_mysql`.                   |
 | SQL Server 2022 | `uniqueidentifier` | SQL Server sorts UUIDs differently from their byte order. Don't rely on sorting a UUIDv7 column by creation time.  |
 | SQLite          | Text affinity      | Use a UTF-8 database. Only UUIDv5 requires the [SHA-1 extension](#sqlite-uuidv5).                                  |
+
+UUIDv7 embeds a UTC timestamp with millisecond precision. The inline defaults on MySQL, SQL Server, and SQLite don't guarantee generation order within the same millisecond.
+
+On SQLite, define columns with UUID defaults when creating the table. To add one to an existing table, rebuild it: `ALTER TABLE ADD COLUMN` can't add a column with a non-constant default.
 
 # Usage
 
@@ -410,6 +414,8 @@ If you're adding a stored UUIDv5 column to an existing SQLite table, rebuild the
 
 Updating the Composer package doesn't change how an existing table generates UUIDs. To use a new default, write a migration that updates the affected columns. Keep existing IDs so foreign keys still point to the same rows. The new default applies to future inserts that omit the ID. On SQLite, you may need to rebuild the table to change the default.
 
-If several columns call a shared database routine you manage with `SqlScript`, pin both revisions in the migration. Use `$newRevision->replacing($oldRevision)` so that rolling back restores the previous definition.
+If a custom default calls a shared routine, install the routine before creating columns that reference it and roll back those columns before uninstalling it. `SqlScript` passes each entry unchanged to your `$execute` callback: use `$connection->statement(...)` in a Laravel migration or `$this->addSql(...)` in a Doctrine migration. Put each SQL Server batch in its own entry without the CLI delimiter `GO`.
+
+Pin both revisions when upgrading a shared routine. With `$upgrade = $newRevision->replacing($oldRevision)`, call `$upgrade->install($execute)` in `up()` to apply the new revision and `$upgrade->uninstall($execute)` in `down()` to rerun the old revision's install SQL. Both definitions need to be safe to apply over one another.
 
 Before changing a generated UUIDv5 column, check where you use its values. Changing the namespace, the source columns, or their order can give existing rows different UUIDs. Include any records or external systems that reference those UUIDs in your migration plan.
