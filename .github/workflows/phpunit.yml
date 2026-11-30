@@ -59,7 +59,7 @@ jobs:
 
   uuid-generation:
     name: UUID generation - ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +86,7 @@ jobs:
             username: uuid_test
             health: healthcheck.sh --connect --innodb_initialized
           - name: SQL Server 2022
+            runner: ubuntu-24.04
             image: mcr.microsoft.com/mssql/server:2022-latest
             driver: sqlsrv
             port: 1433
