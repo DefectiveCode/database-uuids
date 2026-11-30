@@ -1,6 +1,14 @@
 # Introduction
 
-**Database UUIDs** lets your database assign UUIDs when you insert a row. Define the column once in a Laravel or Doctrine migration, and you can leave the ID out of inserts from your application, import scripts, and SQL queries.
+**Database UUIDs** lets you use a UUID primary key the way you use an auto-incrementing integer: insert a row without an `id`, and the database assigns one. Define the key once in a Laravel or Doctrine migration. Your models, import scripts, and SQL clients can all use the same default.
+
+For example, Eloquent's `HasUuids` trait can assign an ID when you save a customer. A Doctrine entity can do the same in its constructor. Neither runs when a nightly import inserts customers directly. With a database-generated key, the import doesn't need its own UUID generator:
+
+```sql
+INSERT INTO customers (name) VALUES ('Jane Smith');
+```
+
+Every writer that omits `id` gets the UUID version you chose in the migration. If you need a primary key before you insert a row, you can still generate one in your application and pass it explicitly.
 
 ## Key Features
 
@@ -10,7 +18,9 @@
 
 ## Example
 
-To give each customer a UUID, use `primaryUuid` in your migration:
+To give each customer a UUID, define the primary key in your migration, then leave `id` out of the insert.
+
+### Laravel
 
 ```php
 use Illuminate\Database\Schema\Blueprint;
@@ -30,12 +40,39 @@ use Illuminate\Support\Facades\DB;
 DB::table('customers')->insert(['name' => 'Jane Smith']);
 ```
 
+### Doctrine
+
+In the `up` method of a Doctrine migration, create the table on the supplied `$schema`. Pass the migration's connection to `DoctrineUuidSchema` so it can choose the right default for your database:
+
+```php
+use DefectiveCode\DatabaseUuids\Doctrine\DoctrineUuidSchema;
+use DefectiveCode\DatabaseUuids\UuidDefaults;
+use Doctrine\DBAL\Types\Types;
+
+$uuids = new DoctrineUuidSchema($this->connection, new UuidDefaults);
+$customers = $schema->createTable('customers');
+$uuids->primaryUuid($customers);
+$customers->addColumn('name', Types::STRING);
+```
+
+After the migration runs, insert the customer using your DBAL connection. The database assigns the UUIDv7:
+
+```php
+$connection->insert('customers', ['name' => 'Jane Smith']);
+```
+
 # Installation
 
 You can install Database UUIDs using Composer:
 
 ```bash
 composer require defectivecode/database-uuids
+```
+
+If you're starting a standalone Doctrine application, install DBAL and Doctrine Migrations alongside the package:
+
+```bash
+composer require defectivecode/database-uuids 'doctrine/dbal:^4.4' 'doctrine/migrations:^3.9'
 ```
 
 ## Requirements
@@ -66,10 +103,34 @@ Schema::create('customers', function (Blueprint $table): void {
     $table->primaryUuid();
     $table->generatedUuid('public_id', version: 4);
     $table->string('name');
+    $table->timestamps();
 });
 ```
 
-You can now omit both `id` and `public_id` when inserting a customer. If you want the database to assign the primary key, don't use Eloquent's `HasUuids` trait: it assigns a UUID before the insert. Whether the new model has its ID immediately after `create()` depends on how Eloquent retrieves the key for your database.
+### Saving an Eloquent Model
+
+With the default in place, the `Customer` model doesn't need `HasUuids` or a `creating` callback to assign an ID. Tell Eloquent the key is a non-incrementing string:
+
+```php
+use Illuminate\Database\Eloquent\Model;
+
+class Customer extends Model
+{
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+}
+```
+
+Save the customer without assigning either UUID. The database fills in `id` and `public_id`, just as it would for the SQL insert above:
+
+```php
+$customer = new Customer;
+$customer->name = 'Jane Smith';
+$customer->save();
+```
+
+There is one difference from Eloquent's usual incrementing key: with `$incrementing = false`, `save()` doesn't fetch the generated ID. If you need the key to create a related row, retrieve it as part of the insert where your database supports `RETURNING`, or look up the row by a unique business key.
 
 ### Defining Foreign Keys
 
@@ -140,7 +201,20 @@ $uuids->primaryUuid($orders);
 $uuids->foreignUuid($orders, 'customer_id', 'customers');
 ```
 
-The database assigns `id` when you insert an order. You supply `customer_id` yourself. If you use Doctrine ORM, whether the new entity has its generated ID after `flush()` depends on how the ORM retrieves the key.
+### Using a Generated Key in a Related Row
+
+Suppose you want to create a customer and their first order. On PostgreSQL and SQLite, use `RETURNING id` to get the UUID from the insert itself. Pass that value to the order as `customer_id` and let the database assign the order's own primary key:
+
+```php
+$customerId = $connection->fetchOne(
+    'INSERT INTO customers (name) VALUES (?) RETURNING id',
+    ['Jane Smith'],
+);
+
+$connection->insert('orders', ['customer_id' => $customerId]);
+```
+
+This example uses DBAL directly. It doesn't construct an entity or call a `prePersist` listener. If you also write through Doctrine ORM, configure the entity's ID mapping separately. A database default alone doesn't tell the ORM to omit the ID or how to retrieve it after `flush()`.
 
 ### Storing UUIDs and Referencing Other Tables
 
@@ -192,7 +266,9 @@ On SQLite, DBAL doesn't always recognize the UUID default or generated column it
 
 Suppose you import customers from a CRM. Each customer has an ID in the CRM, and you want to recognize that customer the next time you import them. A UUIDv5 gives you the same UUID for the same namespace and name.
 
-Use `generatedUuidV5` to build the name from one or more columns. Here, `source_uuid` is derived from the source system and its customer ID. If you update `external_id` on the row, the database recalculates `source_uuid`. The primary key stays the same, so foreign keys that reference it remain valid:
+Use `generatedUuidV5` to build the name from one or more columns. Here, `source_uuid` is derived from the source system and its customer ID. If you update `external_id` on the row, the database recalculates `source_uuid`. The primary key stays the same, so foreign keys that reference it remain valid.
+
+### Importing with Laravel
 
 ```php
 use Illuminate\Database\Schema\Blueprint;
@@ -227,14 +303,57 @@ DB::table('imported_customers')->upsert(
 
 If the CRM sends customer `12345` again with a new name, the upsert updates `name` and keeps both UUIDs. Use the source columns as the match key on SQL Server as well: both values are present in the incoming record, while `source_uuid` is generated only in the database.
 
-In a Doctrine migration, define the source columns and their unique constraint first. Then add the generated column and give it a unique constraint of its own:
+### Importing with Doctrine
+
+To track the same imports in Doctrine, create `imported_customers` in your migration's `up` method. Give the source columns a unique constraint so that each customer appears only once per source system:
 
 ```php
-$uuids->generatedUuidV5($customers, 'source_uuid', $namespace, ['source_system', 'external_id']);
+use DefectiveCode\DatabaseUuids\Doctrine\DoctrineUuidSchema;
+use DefectiveCode\DatabaseUuids\UuidDefaults;
+use Doctrine\DBAL\Types\Types;
+
+$uuids = new DoctrineUuidSchema($this->connection, new UuidDefaults);
+$customers = $schema->createTable('imported_customers');
+$uuids->primaryUuid($customers);
+$customers->addColumn('source_system', Types::STRING, ['length' => 64]);
+$customers->addColumn('external_id', Types::STRING, ['length' => 128]);
+$customers->addColumn('name', Types::STRING);
+$customers->addUniqueConstraint(['source_system', 'external_id']);
+
+$uuids->generatedUuidV5(
+    $customers,
+    'source_uuid',
+    namespace: 'd66b0185-e157-4f78-b87e-cb9119cafeb4',
+    from: ['source_system', 'external_id'],
+);
 $customers->addUniqueConstraint(['source_uuid']);
 ```
 
 Use `addUniqueConstraint` here rather than `addUniqueIndex`. On SQL Server, DBAL adds a filter to the unique index, and SQL Server doesn't allow that filter on a computed column.
+
+For repeat imports, execute your database's upsert statement through DBAL. On PostgreSQL and SQLite, use `ON CONFLICT`. Bind the source values and name; leave both UUID columns to the database:
+
+```php
+$sql = <<<'SQL'
+    INSERT INTO imported_customers (source_system, external_id, name)
+    VALUES (?, ?, ?)
+    ON CONFLICT (source_system, external_id) DO UPDATE SET name = excluded.name
+    SQL;
+
+$connection->executeStatement($sql, ['crm', '12345', 'Jane Smith']);
+$connection->executeStatement($sql, ['crm', '12345', 'Jane Jones']);
+```
+
+The second import updates the customer's name without replacing either UUID. To read the generated values, fetch the row by its source keys:
+
+```php
+$customer = $connection->fetchAssociative(
+    'SELECT id, source_uuid, name FROM imported_customers WHERE source_system = ? AND external_id = ?',
+    ['crm', '12345'],
+);
+```
+
+### Choosing Source Values
 
 Choose non-null, variable-length text columns and use UTF-8. With one source column, its value is the UUIDv5 name. With several columns, the package prefixes each value with its UTF-8 byte length and a colon, then joins the values in the order you listed. For example, `crm` and `12345` become `3:crm5:12345`. To reproduce the UUID elsewhere, use that exact name and the same namespace.
 
@@ -251,7 +370,17 @@ $sql = (new UuidDefaults)->makeV5('pgsql')->selectSql();
 $id = DB::connection('pgsql')->scalar($sql, [$namespace, '3:crm5:12345']);
 ```
 
-With Doctrine DBAL, run the same query using `$connection->fetchOne($sql, [$namespace, $name])`. If you use MariaDB, pass `mariadb` to `makeV5`, even when your connection uses `pdo_mysql`.
+With Doctrine DBAL, use `fetchOne` on the connection. For example, on SQLite with the [SHA-1 extension](#sqlite-uuidv5) loaded, this gives you the same UUID as the imported row's `source_uuid`:
+
+```php
+use DefectiveCode\DatabaseUuids\UuidDefaults;
+
+$namespace = 'd66b0185-e157-4f78-b87e-cb9119cafeb4';
+$sql = (new UuidDefaults)->makeV5('sqlite')->selectSql();
+$id = $connection->fetchOne($sql, [$namespace, '3:crm5:12345']);
+```
+
+When using MariaDB, pass `mariadb` to `makeV5`, even if your DBAL connection uses `pdo_mysql`.
 
 # Configuration
 
